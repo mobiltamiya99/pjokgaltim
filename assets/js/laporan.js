@@ -35,14 +35,14 @@
           kolom: [{ label: 'Nama', key: 'nama' }, { label: 'NIP', key: 'nip' }, { label: 'NUPTK', key: 'nuptk' }, { label: 'Sekolah', key: 'sekolah' }, { label: 'Kepegawaian', key: 'status_kepegawaian' },
             { label: 'Kompetensi', key: 'kompetensi' }, { label: 'No. HP', key: 'no_hp' }, { label: 'Status', val: (a) => a.status_aktif ? 'Aktif' : 'Nonaktif' }] };
       } },
-    { id: 'pengurus', judul: 'Struktur Pengurus', ikon: 'bi-diagram-3', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'bendahara'], periode: 'tidak', ttd: ['ketua', 'sekretaris'],
+    { id: 'pengurus', judul: 'Struktur Pengurus', ikon: 'bi-diagram-3', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'bendahara', 'admin_it'], periode: 'tidak', ttd: ['ketua', 'sekretaris'],
       async muat() {
         const rows = await Data.pengurusDaftar();
         return { rows, ringkasan: [['Jumlah pengurus', rows.length]],
           kolom: [{ label: 'Jabatan', key: 'jabatan' }, { label: 'Nama', val: (x) => (x.anggota || {}).nama }, { label: 'Sekolah', val: (x) => (x.anggota || {}).sekolah },
             { label: 'Periode', val: (x) => `${x.periode_mulai}–${x.periode_selesai}` }, { label: 'Nomor SK', key: 'sk_nomor' }] };
       } },
-    { id: 'program', judul: 'Program Kerja & Progres', ikon: 'bi-clipboard-data', peran: ['ketua', 'wakil_ketua', 'sekretaris'], periode: 'tahun', ttd: ['ketua', 'sekretaris'],
+    { id: 'program', judul: 'Program Kerja & Progres', ikon: 'bi-clipboard-data', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], periode: 'tahun', ttd: ['ketua', 'sekretaris'],
       async muat(p) {
         const rows = await Data.programDaftar(p.tahun);
         const rata = rows.length ? Math.round(rows.reduce((a, x) => a + x.progres_persen, 0) / rows.length) : 0;
@@ -51,7 +51,7 @@
             { label: 'Periode', val: (x) => (x.tanggal_mulai ? fmt.tglPendek(x.tanggal_mulai) : '-') + ' s.d. ' + (x.tanggal_selesai ? fmt.tglPendek(x.tanggal_selesai) : '-') },
             { label: 'Progres', num: true, val: (x) => x.progres_persen + '%' }, { label: 'Status', val: (x) => ({ belum_mulai: 'Belum mulai', berjalan: 'Berjalan', selesai: 'Selesai' })[x.status] }] };
       } },
-    { id: 'kegiatan', judul: 'Rekap Kegiatan', ikon: 'bi-calendar2-check', peran: ['ketua', 'wakil_ketua', 'sekretaris'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
+    { id: 'kegiatan', judul: 'Rekap Kegiatan', ikon: 'bi-calendar2-check', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
       async muat(p) {
         const rows = (await Promise.all(tahunRentang(p).map((y) => Data.kegiatanDaftar(y)))).flat().filter((k) => dalam(k.tanggal, p)).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
         const tp = rows.reduce((a, k) => a + k.jumlah_peserta, 0), th = rows.reduce((a, k) => a + k.jumlah_hadir, 0);
@@ -60,7 +60,7 @@
             { label: 'Peserta', num: true, key: 'jumlah_peserta' }, { label: 'Hadir', num: true, key: 'jumlah_hadir' }, { label: '% Hadir', num: true, val: (k) => k.jumlah_peserta ? Math.round(k.jumlah_hadir / k.jumlah_peserta * 100) + '%' : '-' },
             { label: 'Status', val: (k) => ({ akan_datang: 'Akan datang', berlangsung: 'Berlangsung', selesai: 'Selesai', dibatalkan: 'Dibatalkan' })[k.status_efektif] }] };
       } },
-    { id: 'kehadiran', judul: 'Daftar Kehadiran Kegiatan', ikon: 'bi-person-check', peran: ['ketua', 'wakil_ketua', 'sekretaris'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
+    { id: 'kehadiran', judul: 'Daftar Kehadiran Kegiatan', ikon: 'bi-person-check', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
       async muat(p) {
         const rows = await Data.rekapKehadiran(p.mulai, p.selesai);
         const n = (h) => rows.filter((r) => r.hadir === h).length;
@@ -117,7 +117,7 @@
           kolom: [{ label: 'Nama', key: 'nama' }, { label: 'Sekolah', key: 'sekolah' }, { label: 'Bulan Tertunggak', val: (r) => r.bulan_tertunggak.map((b) => BLN[b - 1]).join(', ') },
             { label: 'Jml Bulan', num: true, key: 'jumlah_bulan' }, { label: 'Total', num: true, val: (r) => rp(r.total_tunggakan), x: (r) => Number(r.total_tunggakan) }, { label: 'No. HP', key: 'no_hp' }] };
       } },
-    { id: 'peserta', judul: 'Daftar Peserta Lomba', ikon: 'bi-person-badge', peran: ['ketua', 'wakil_ketua', 'sekretaris'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
+    { id: 'peserta', judul: 'Daftar Peserta Lomba', ikon: 'bi-person-badge', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
       opsi: [{ k: 'status', l: 'Status pendaftaran', v: [['disetujui', 'Disetujui'], ['', 'Semua']] }],
       async muat(p, o) {
         const rows = (await Data.pesertaDaftar()).filter((x) => x.lomba && dalam(x.lomba.tanggal, p) && (!o.status || x.status === o.status))
@@ -127,7 +127,7 @@
           kolom: [{ label: 'Lomba', val: (x) => x.lomba.nama }, { label: 'Tanggal', val: (x) => x.lomba.tanggal ? fmt.tglPendek(x.lomba.tanggal) : '' }, { label: 'Nama Siswa', key: 'nama_siswa' }, { label: 'Kelas', key: 'kelas' },
             { label: 'Sekolah', key: 'sekolah' }, { label: 'Cabang', key: 'cabang' }, { label: 'Guru Pendamping', val: (x) => (x.anggota || {}).nama }, { label: 'Status', key: 'status' }, { label: 'Hasil', val: hasil }] };
       } },
-    { id: 'prestasi', judul: 'Rekap Prestasi Siswa', ikon: 'bi-trophy', peran: ['ketua', 'wakil_ketua', 'sekretaris'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
+    { id: 'prestasi', judul: 'Rekap Prestasi Siswa', ikon: 'bi-trophy', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
       async muat(p) {
         const urut = Object.keys(PERINGKAT);
         const rows = (await Data.prestasiDaftar()).filter((x) => x.status === 'disetujui' && dalam(((x.lomba_peserta || {}).lomba || {}).tanggal || x.dibuat_pada, p))
@@ -139,7 +139,7 @@
             { label: 'Lomba', val: (x) => (lp(x).lomba || {}).nama }, { label: 'Cabang', val: (x) => lp(x).cabang }, { label: 'Tingkat', val: (x) => (lp(x).lomba || {}).tingkat },
             { label: 'Tanggal', val: (x) => (lp(x).lomba || {}).tanggal ? fmt.tglPendek(lp(x).lomba.tanggal) : '' }, { label: 'Guru', val: (x) => (lp(x).anggota || {}).nama }] };
       } },
-    { id: 'surat', judul: 'Laporan Surat Masuk & Keluar', ikon: 'bi-envelope-paper', peran: ['ketua', 'sekretaris'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
+    { id: 'surat', judul: 'Laporan Surat Masuk & Keluar', ikon: 'bi-envelope-paper', peran: ['ketua', 'sekretaris', 'admin_it'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
       opsi: [{ k: 'jenis', l: 'Jenis surat', v: [['', 'Masuk & keluar'], ['masuk', 'Surat masuk'], ['keluar', 'Surat keluar']] }],
       async muat(p, o) {
         const [m, k] = await Promise.all([o.jenis === 'keluar' ? [] : Data.surat('masuk'), o.jenis === 'masuk' ? [] : Data.surat('keluar')]);
@@ -150,7 +150,7 @@
           kolom: [{ label: 'Jenis', key: '_j' }, { label: 'No. Agenda/Urut', key: '_no' }, { label: 'Nomor Surat', key: 'nomor_surat' }, { label: 'Tanggal', val: (s) => fmt.tglPendek(s.tanggal) },
             { label: 'Pengirim/Tujuan', key: '_pihak' }, { label: 'Perihal', key: 'perihal' }, { label: 'Disposisi/Status', key: '_ket' }] };
       } },
-    { id: 'dokumentasi', judul: 'Laporan Dokumentasi Kegiatan', ikon: 'bi-images', peran: ['ketua', 'wakil_ketua', 'sekretaris'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
+    { id: 'dokumentasi', judul: 'Laporan Dokumentasi Kegiatan', ikon: 'bi-images', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], periode: 'rentang', ttd: ['ketua', 'sekretaris'],
       async muat(p) {
         const rows = (await Data.albumDaftar()).filter((a) => dalam(a.tanggal, p)).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
         const n = (a) => ((a.dokumentasi_foto || [])[0] || {}).count || 0;
