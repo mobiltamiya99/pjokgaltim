@@ -15,7 +15,7 @@
   const MENU = [
     { grup: 'Utama', items: [
       { id: 'dashboard', label: 'Dashboard', icon: 'bi-grid-1x2', peran: SEMUA },
-      { id: 'persetujuan', label: 'Persetujuan', icon: 'bi-check2-square', peran: PENGURUS, badge: 'persetujuan', batch: 2 },
+      { id: 'persetujuan', label: 'Persetujuan', icon: 'bi-check2-square', peran: [...PENGURUS, 'admin_it'], badge: 'persetujuan', batch: 2 },
       { id: 'notifikasi', label: 'Notifikasi', icon: 'bi-bell', peran: SEMUA, badge: 'notif' }] },
     { grup: 'Organisasi', items: [
       { id: 'anggota', label: 'Data Anggota', icon: 'bi-people', peran: ['admin_it', ...PENGURUS], batch: 2 },
@@ -25,21 +25,21 @@
       { id: 'program', label: 'Program Kerja', icon: 'bi-clipboard-data', peran: SEMUA, batch: 3 },
       { id: 'kegiatan', label: 'Kegiatan & Kehadiran', icon: 'bi-calendar2-check', peran: SEMUA, batch: 3 }] },
     { grup: 'Administrasi', items: [
-      { id: 'surat', label: 'Surat Masuk / Keluar', icon: 'bi-envelope-paper', peran: ['ketua', 'wakil_ketua', 'sekretaris'], batch: 3 },
-      { id: 'notulen', label: 'Notulen', icon: 'bi-journal-text', peran: ['ketua', 'wakil_ketua', 'sekretaris'], batch: 3 },
+      { id: 'surat', label: 'Surat Masuk / Keluar', icon: 'bi-envelope-paper', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], batch: 3 },
+      { id: 'notulen', label: 'Notulen', icon: 'bi-journal-text', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], batch: 3 },
       { id: 'dokumen', label: 'Dokumen', icon: 'bi-folder2-open', peran: SEMUA, batch: 3 }] },
     { grup: 'Keuangan', items: [
       { id: 'kas', label: 'Buku Kas', icon: 'bi-cash-stack', peran: ['ketua', 'bendahara', 'wakil_ketua'], batch: 4 },
       { id: 'iuran', label: 'Iuran Anggota', icon: 'bi-wallet2', peran: ['ketua', 'bendahara', 'wakil_ketua'], batch: 4 },
       { id: 'tunggakan', label: 'Tunggakan', icon: 'bi-exclamation-diamond', peran: ['ketua', 'bendahara'], badge: 'tunggakan', batch: 4 },
-      { id: 'iuran-saya', label: 'Iuran Saya', icon: 'bi-receipt', peran: ['anggota'], batch: 4 }] },
+      { id: 'iuran-saya', label: 'Iuran Saya', icon: 'bi-receipt', peran: SEMUA, batch: 4 }] },
     { grup: 'Lomba & Prestasi', items: [
       { id: 'lomba', label: 'Jadwal Lomba', icon: 'bi-flag', peran: SEMUA, batch: 5 },
       { id: 'peserta', label: 'Peserta Lomba', icon: 'bi-person-badge', peran: SEMUA, batch: 5 },
       { id: 'prestasi', label: 'Prestasi', icon: 'bi-trophy', peran: SEMUA, batch: 5 }] },
     { grup: 'Publikasi', items: [
-      { id: 'berita', label: 'Berita', icon: 'bi-newspaper', peran: ['ketua', 'wakil_ketua', 'sekretaris'], batch: 5 },
-      { id: 'dokumentasi', label: 'Dokumentasi', icon: 'bi-images', peran: ['ketua', 'wakil_ketua', 'sekretaris'], batch: 5 }] },
+      { id: 'berita', label: 'Berita', icon: 'bi-newspaper', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], batch: 5 },
+      { id: 'dokumentasi', label: 'Dokumentasi', icon: 'bi-images', peran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], batch: 5 }] },
     { grup: 'Laporan', items: [
       { id: 'laporan', label: 'Pusat Laporan', icon: 'bi-file-earmark-bar-graph', peran: ['admin_it', ...PENGURUS], batch: 6 }] },
     { grup: 'Sistem', items: [
@@ -56,10 +56,21 @@
   // ------------------------------------------------------------------
   // SHELL
   // ------------------------------------------------------------------
+  let _genShell = 0;
   async function shell(aktif, judul, sub = '') {
+    const gen = ++_genShell;
     const p = Auth.profil;
     const org = await Data.org();
+    // Pengguna sudah klik menu lain selama menunggu → halaman lama tidak boleh tampil
+    if (gen !== _genShell && $('#appShell')) return document.createElement('div');
     if (!$('#appShell')) {
+      muatChart().catch(() => {});   // unduh grafik paralel dengan data dashboard
+      // "Panaskan" Google Apps Script saat browser senggang, supaya unggah berkas / kirim email
+      // pertama tidak menunggu proses start-up server (±1–3 detik).
+      if (!window.KKG.DEMO && window.KKG.GAS) {
+        const panas = () => window.KKG.GAS.post('ping', {}, true).catch(() => {});
+        (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(panas);
+      }
       $('#root').innerHTML = `
         <div class="app" id="appShell">
           <aside class="sidebar" id="sidebar" aria-label="Navigasi aplikasi">
@@ -112,8 +123,12 @@
     document.title = judul + ' · ' + (C.APP_NAME || 'KKG PJOK');
     toggleSidebar(false);
     destroyCharts();
-    $('#content').scrollTop = 0; window.scrollTo(0, 0);
-    return $('#content');
+    // Wadah konten baru tiap pindah menu: halaman sebelumnya yang datanya datang
+    // terlambat menulis ke wadah lama (tidak tampil), bukan menimpa halaman ini.
+    const lama = $('#content'), baru = lama.cloneNode(false);
+    lama.replaceWith(baru);
+    baru.scrollTop = 0; window.scrollTo(0, 0);
+    return baru;
   }
 
   function renderNav(aktif, filter = '') {
@@ -202,9 +217,29 @@
       gold: '#E9B949', silver: '#A8B0BC', bronze: '#D98A4E'
     };
   }
+  // Chart.js (±200 KB) hanya diunduh saat grafik pertama dibutuhkan,
+  // jadi halaman publik & menu tanpa grafik terbuka lebih cepat.
+  const CHART_URL = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js';
+  let _muatChart = null;
+  function muatChart() {
+    if (window.Chart) return Promise.resolve();
+    if (!_muatChart) {
+      _muatChart = new Promise((ok, gagal) => {
+        const sc = document.createElement('script');
+        sc.src = CHART_URL; sc.async = true;
+        sc.onload = () => ok(); sc.onerror = () => { _muatChart = null; gagal(new Error('Chart.js gagal dimuat')); };
+        document.head.appendChild(sc);
+      });
+    }
+    return _muatChart;
+  }
   function chart(canvasId, config) {
     const el = document.getElementById(canvasId);
-    if (!el || !window.Chart) return;
+    if (!el) return;
+    if (!window.Chart) {             // unduh dulu, lalu gambar bila kanvas masih tampil
+      muatChart().then(() => { if (el.isConnected) chart(canvasId, config); }).catch(() => {});
+      return;
+    }
     const w = warna();
     Chart.defaults.font.family = "'Plus Jakarta Sans', system-ui, sans-serif";
     Chart.defaults.color = w.text;
@@ -248,6 +283,7 @@
           <select class="select" id="dTahun" style="width:auto" aria-label="Tahun">${[th, th - 1, th - 2].map((y) => `<option>${y}</option>`).join('')}</select>
           <button class="btn btn-outline" id="dRefresh"><i class="bi bi-arrow-clockwise"></i> Muat ulang</button></div>
       </div>
+      <div id="iuranBanner"></div>
       <div class="kpi-grid" id="kpi">${Array.from({ length: 4 }, () => '<div class="skel" style="height:150px;border-radius:16px"></div>').join('')}</div>
       <div class="dash-grid" id="dGrid">${Array.from({ length: 4 }, () => '<div class="card span-6"><div class="skel skel-line" style="width:40%"></div><div class="skel" style="height:220px;margin-top:14px"></div></div>').join('')}</div>`;
     const muat = async (paksa) => {
@@ -314,6 +350,17 @@
       })()
     };
     $('#kpi').innerHTML = (set[role] ? set[role]() : []).join('');
+
+    // ---- Pengingat iuran pribadi (semua peran yang tertaut ke Data Anggota) ----
+    const bIuran = $('#iuranBanner');
+    if (bIuran) {
+      const is = d.iuran_saya;
+      const tunggak = is && Number(d.tahun) === new Date().getFullYear() ? Math.max(0, bulanIni + 1 - is.lunas.length - is.menunggu.length) : 0;
+      bIuran.innerHTML = tunggak ? `<div class="alert warning" style="margin-bottom:16px;align-items:center"><i class="bi bi-bell"></i>
+          <div style="flex:1"><b>Pengingat iuran bulanan:</b> ${tunggak} bulan iuran Anda belum dibayar (${fmt.rp(is.nominal)}/bulan, total ${fmt.rp(tunggak * Number(is.nominal || 0))}).
+          Bayar tunai ke Bendahara atau transfer lalu kirim bukti.</div>
+          <a class="btn btn-sm btn-primary" href="#/app/iuran-saya"><i class="bi bi-receipt"></i> Bayar / Kirim Bukti</a></div>` : '';
+    }
 
     // ---- Kartu grafik (hanya yang tersedia untuk peran ini) ----
     const kartu = [];
@@ -514,7 +561,7 @@
       <div class="card" style="padding:16px 16px 0;margin-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0">
         <div class="toolbar"><div class="search"><i class="bi bi-search"></i><input class="input" id="uCari" placeholder="Cari nama atau email…" aria-label="Cari"></div>
           <select class="select" id="uRole" aria-label="Filter peran"><option value="">Semua peran</option>${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-          <select class="select" id="uStatus" aria-label="Filter status"><option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option></select></div></div>
+          <select class="select" id="uStatus" aria-label="Filter status"><option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option><option value="arsip">Diarsipkan</option></select></div></div>
       <div class="card table-card" style="border-top-left-radius:0;border-top-right-radius:0"><div class="table-wrap"><table class="tbl stack">
         <thead><tr><th class="sortable" data-sort="nama">Nama <i class="bi bi-arrow-down-up"></i></th><th class="sortable" data-sort="email">Login <i class="bi bi-arrow-down-up"></i></th>
           <th class="sortable" data-sort="role">Peran <i class="bi bi-arrow-down-up"></i></th><th>Status</th><th class="sortable" data-sort="terakhir_login">Login Terakhir <i class="bi bi-arrow-down-up"></i></th>${admin ? '<th class="col-aksi" style="text-align:right">Aksi</th>' : ''}</tr></thead>
@@ -571,13 +618,15 @@
             <td data-label="Nama"><div style="display:flex;gap:10px;align-items:center">${avatar(u.nama)}<div><b>${esc(u.nama)}</b><div class="body-sm muted">${esc((u.anggota && u.anggota.sekolah) || '—')}</div></div></div></td>
             <td data-label="Login">${loginLabel(u)}</td>
             <td data-label="Peran"><span class="badge ${roleCls[u.role]}">${ROLE_LABEL[u.role]}</span></td>
-            <td data-label="Status">${u.status_aktif ? '<span class="badge b-green"><span class="dot"></span>Aktif</span>' : '<span class="badge b-slate">Nonaktif</span>'}</td>
+            <td data-label="Status">${u.status_aktif ? '<span class="badge b-green"><span class="dot"></span>Aktif</span>' : u.diarsipkan_pada ? '<span class="badge b-navy"><i class="bi bi-archive"></i> Diarsipkan</span>' : '<span class="badge b-slate">Nonaktif</span>'}</td>
             <td data-label="Login">${u.terakhir_login ? fmt.relatif(u.terakhir_login) : '<span class="muted">Belum pernah</span>'}</td>
             ${admin ? `<td class="no-label col-aksi"><div class="actions">
               <button class="btn btn-ghost btn-icon" data-edit="${esc(u.id)}" aria-label="Ubah ${esc(u.nama)}" title="Ubah"><i class="bi bi-pencil-square"></i></button>
               <button class="btn btn-ghost btn-icon" data-sandi="${esc(u.id)}" aria-label="Atur kata sandi ${esc(u.nama)}" title="${u.metode_login === 'sandi' ? 'Reset kata sandi' : 'Buat login kata sandi'}"><i class="bi bi-key"></i></button>
-              <button class="btn btn-ghost btn-icon" data-tog="${esc(u.id)}" data-aktif="${u.status_aktif}" aria-label="${u.status_aktif ? 'Nonaktifkan' : 'Aktifkan'}" title="${u.status_aktif ? 'Nonaktifkan' : 'Aktifkan'}">
-                <i class="bi ${u.status_aktif ? 'bi-person-x' : 'bi-person-check'}"></i></button></div></td>` : ''}</tr>`).join('')
+              <button class="btn btn-ghost btn-icon" data-tog="${esc(u.id)}" data-aktif="${u.status_aktif}" aria-label="${u.status_aktif ? 'Nonaktifkan' : 'Aktifkan kembali'}" title="${u.status_aktif ? 'Nonaktifkan' : 'Aktifkan kembali'}">
+                <i class="bi ${u.status_aktif ? 'bi-person-x' : 'bi-person-check'}"></i></button>
+              ${u.status_aktif ? '' : `<button class="btn btn-ghost btn-icon" data-arsip="${esc(u.id)}" aria-label="${u.diarsipkan_pada ? 'Keluarkan dari arsip' : 'Arsipkan'}" title="${u.diarsipkan_pada ? 'Keluarkan dari arsip' : 'Arsipkan'}"><i class="bi ${u.diarsipkan_pada ? 'bi-box-arrow-up' : 'bi-archive'}"></i></button>
+              <button class="btn btn-ghost btn-icon" data-hapus="${esc(u.id)}" aria-label="Hapus permanen" title="Hapus permanen" style="color:var(--danger)"><i class="bi bi-trash3"></i></button>`}</div></td>` : ''}</tr>`).join('')
           : `<tr><td colspan="6" class="no-label">${emptyState('Tidak ada akun', 'Ubah kata kunci atau filter pencarian.', 'bi-person-x')}</td></tr>`;
         const hal = Math.max(1, Math.ceil(total / st.per));
         $('#uInfo').textContent = total ? `Menampilkan ${(st.halaman - 1) * st.per + 1}–${Math.min(st.halaman * st.per, total)} dari ${total} akun` : '';
@@ -594,6 +643,22 @@
           const r = await konfirmasi({ judul: aktif ? 'Nonaktifkan akun?' : 'Aktifkan akun?', pesan: `<b>${esc(u.nama)}</b> ${aktif ? 'tidak akan bisa masuk lagi. Riwayat data tetap tersimpan.' : 'akan dapat masuk kembali.'}`, ok: aktif ? 'Nonaktifkan' : 'Aktifkan', bahaya: aktif });
           if (!r.ok) return;
           try { await Data.setStatusPengguna(u.id, !aktif); toast(`Akun ${u.nama} ${aktif ? 'dinonaktifkan' : 'diaktifkan'}.`, 'success'); muat(); } catch (e) { toast(e.message, 'error'); }
+        });
+        $$('[data-arsip]').forEach((b) => b.onclick = async () => {
+          const u = rows.find((r) => r.id === b.dataset.arsip);
+          const keArsip = !u.diarsipkan_pada;
+          const r = await konfirmasi({ judul: keArsip ? 'Arsipkan akun?' : 'Keluarkan dari arsip?', ok: keArsip ? 'Arsipkan' : 'Keluarkan',
+            pesan: keArsip ? `<b>${esc(u.nama)}</b> dipindah ke arsip: tidak tampil di daftar utama dan tetap tidak bisa masuk. Data & riwayatnya tersimpan; bisa dipulihkan kapan saja lewat filter <b>Diarsipkan</b>.`
+              : `<b>${esc(u.nama)}</b> kembali ke daftar utama sebagai akun <b>nonaktif</b>.` });
+          if (!r.ok) return;
+          try { await Data.arsipkanPengguna(u.id, keArsip); toast(`Akun ${u.nama} ${keArsip ? 'diarsipkan' : 'dikeluarkan dari arsip'}.`, 'success'); muat(); } catch (e) { toast(e.message, 'error'); }
+        });
+        $$('[data-hapus]').forEach((b) => b.onclick = async () => {
+          const u = rows.find((r) => r.id === b.dataset.hapus);
+          const r = await konfirmasi({ judul: 'Hapus akun permanen?', bahaya: true, ok: 'Hapus permanen',
+            pesan: `Akun login <b>${esc(u.nama)}</b> (${esc(u.email)}) dihapus permanen beserta notifikasi & riwayat pengajuannya, dan <b>tidak dapat dikembalikan</b>.<br><br>Data di menu <b>Data Anggota</b> tetap tersimpan (hapus terpisah oleh Sekretaris bila perlu). Jika hanya ingin menyimpan, pilih <b>Arsipkan</b>.` });
+          if (!r.ok) return;
+          try { await Data.hapusPengguna(u.id); toast(`Akun ${u.nama} dihapus permanen.`, 'success'); muat(); } catch (e) { toast(e.message, 'error'); }
         });
       } catch (e) { $('#uBody').innerHTML = `<tr><td colspan="6"><div class="alert error"><i class="bi bi-x-circle"></i>${esc(e.message)}</div></td></tr>`; }
     };
@@ -621,7 +686,10 @@
           ${u ? '' : `<div class="field" id="a_sandiF" hidden><label for="a_sandi">Kata sandi awal <span class="req">*</span></label><div class="pass-wrap"><input class="input tabnum" id="a_sandi" name="sandi" value="${sandiAcak()}" autocomplete="new-password">
             <button type="button" class="btn btn-ghost btn-icon" id="a_acak" title="Buat sandi acak" aria-label="Buat sandi acak"><i class="bi bi-shuffle"></i></button></div><div class="err"></div><span class="help">Minimal 8 karakter, memuat huruf dan angka.</span></div>`}
           <div class="grid-2"><div class="field"><label for="a_role">Peran <span class="req">*</span></label><select class="select" id="a_role" name="role">${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}" ${(u ? u.role : 'anggota') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-            <div class="field"><label for="a_agt">Tautkan ke Data Anggota</label><select class="select" id="a_agt" name="anggota_id"><option value="">— Tidak ditautkan —</option>${agt.map((a) => `<option value="${esc(a.id)}" ${u && u.anggota_id === a.id ? 'selected' : ''}>${esc(a.nama)}</option>`).join('')}</select></div></div>
+            <div class="field"><label for="a_agt">Tautkan ke Data Anggota</label><select class="select" id="a_agt" name="anggota_id"><option value="">${u ? '— Tidak ditautkan —' : '＋ Buat otomatis di Data Anggota'}</option>${agt.map((a) => `<option value="${esc(a.id)}" ${u && u.anggota_id === a.id ? 'selected' : ''}>${esc(a.nama)}</option>`).join('')}</select></div></div>
+          ${u ? '' : `<div class="grid-2" id="a_baruAgt"><div class="field"><label for="a_nip">NIP / NUPTK <span class="muted">(opsional)</span></label><input class="input tabnum" id="a_nip" name="nip" inputmode="numeric" maxlength="20"><div class="err"></div></div>
+            <div class="field"><label for="a_skl">Sekolah <span class="muted">(opsional)</span></label>${UI.kolomSekolah({ id: 'a_skl', nama: 'sekolah' })}<div class="err"></div></div></div>
+            <p class="help" id="a_baruInfo" style="margin:-4px 0 12px">Akun baru otomatis masuk menu <b>Data Anggota</b> (bisa membayar iuran). Pilih nama di atas bila orangnya sudah ada di Data Anggota.</p>`}
           <label class="check"><input type="checkbox" name="status_aktif" ${!u || u.status_aktif ? 'checked' : ''}> <span>Akun aktif (dapat login)</span></label></form>`,
         foot: '<button class="btn btn-ghost" data-close>Batal</button><button class="btn btn-primary" id="aSimpan"><i class="bi bi-save"></i> Simpan</button>',
         onOpen: (m, close) => {
@@ -631,6 +699,13 @@
           $$('[data-m]', m).forEach((b) => b.onclick = () => setMode(b.dataset.m));
           setMode(mode);
           if ($('#a_acak', m)) $('#a_acak', m).onclick = () => { $('#a_sandi', m).value = sandiAcak(); };
+          if (!u) {
+            const fa = $('#aForm', m);
+            UI.pasangSaranSekolah(fa.sekolah);
+            fa.nip.oninput = () => { fa.nip.value = fa.nip.value.replace(/\D/g, ''); };
+            const tog = () => { const baru = !fa.anggota_id.value; $('#a_baruAgt', m).hidden = !baru; $('#a_baruInfo', m).hidden = !baru; };
+            fa.anggota_id.onchange = tog; tog();
+          }
           $('#aSimpan', m).onclick = async () => {
             const f = $('#aForm', m);
             const aturan = { nama: (v) => v.length < 3 ? 'Nama wajib diisi.' : '' };
@@ -639,19 +714,34 @@
               aturan.username = (v) => !/^[a-z0-9._-]{3,30}$/.test(v.trim().toLowerCase()) ? 'Username 3–30 karakter: huruf kecil, angka, titik, _ atau -.' : '';
               if (f.sandi) aturan.sandi = (v) => !sandiValid(v.trim()) ? 'Minimal 8 karakter, memuat huruf dan angka.' : '';
             }
+            if (!u && !f.anggota_id.value) {
+              aturan.nip = (v) => v && !/^\d{8,20}$/.test(v) ? 'NIP/NUPTK berupa angka 8–20 digit.' : '';
+              aturan.sekolah = (v) => UI.cekSekolah(v, false);
+            }
             if (!validasi(f, aturan)) return;
             const username = f.username.value.trim().toLowerCase();
             const email = mode === 'google' ? f.email.value.trim().toLowerCase() : username + DOM;
             const btn = $('#aSimpan', m); btn.disabled = true;
             try {
-              const baris = { id: u && u.id, nama: f.nama.value.trim(), email, role: f.role.value, anggota_id: f.anggota_id.value || null, status_aktif: f.status_aktif.checked,
+              let anggotaId = f.anggota_id.value || null;
+              // Akun baru tanpa pilihan anggota → buat Data Anggota (pakai yang sudah ada bila NIP sama)
+              if (!u && !anggotaId) {
+                const nip = f.nip.value.trim();
+                const sama = nip && agt.find((a) => a.nip === nip);
+                if (sama) anggotaId = sama.id;
+                else if (nip || UI.rapikanSekolah(f.sekolah.value)) {
+                  anggotaId = (await Data.buatAnggotaAkun({ nama: f.nama.value.trim(), email: mode === 'google' ? email : null, nip, sekolah: f.sekolah.value })).id;
+                }   // tanpa NIP & sekolah: database membuat Data Anggota otomatis
+              }
+              const baris = { id: u && u.id, nama: f.nama.value.trim(), email, role: f.role.value, anggota_id: anggotaId, status_aktif: f.status_aktif.checked,
                 metode_login: mode === 'username' ? 'sandi' : (u ? u.metode_login : 'google') };
               await Data.simpanPengguna(baris);
               if (mode === 'username' && f.sandi) {
                 const sandi = f.sandi.value.trim();
                 try { const r = await Data.aturSandi(email, sandi); close(); tampilkanSandi(baris, username, sandi, (r && r.message) || 'Akun dibuat.'); }
                 catch (e) { close(); toast('Akun tersimpan, tetapi kata sandi gagal dibuat: ' + e.message + ' — coba lagi lewat tombol kunci.', 'error', 9000); }
-              } else { close(); toast(u ? 'Akun diperbarui.' : 'Akun ditambahkan. Pengguna kini dapat masuk dengan Google.', 'success'); }
+              } else { close(); toast(u ? 'Akun diperbarui.' : 'Akun ditambahkan dan tercatat di Data Anggota. Pengguna kini dapat masuk dengan Google.', 'success'); }
+              Data.clearDashCache();
               muat();
             } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
           };
@@ -743,12 +833,18 @@
   // Registri halaman: modul batch lain menambah lewat window.AppPages
   const HAL = window.AppPages = Object.assign(window.AppPages || {}, { dashboard, pengaturan, akun, notifikasi });
   // Perkakas bersama untuk modul halaman
-  window.AppKit = { shell, chart, warna, destroyCharts, boleh, muatBadge, segera, ITEM };
+  window.AppKit = { shell, chart, warna, destroyCharts, boleh, muatBadge, segera, ITEM, muatChart };
   Router.add(/^\/app\/([\w-]+)$/, async ([id]) => {
     if (!Auth.profil) return Router.go('/masuk');
     if (Auth.profil.wajib_ganti_sandi) return halamanWajibSandi();
     if (id !== 'profil' && !boleh(id)) { toast('Menu ini tidak tersedia untuk peran Anda.', 'warning'); return Router.go('/app/dashboard'); }
-    return HAL[id] ? HAL[id](Router.query()) : segera(id);
+    const jalan = _genShell;
+    try { return await (HAL[id] ? HAL[id](Router.query()) : segera(id)); }
+    catch (e) {
+      // halaman lama yang dibatalkan karena pengguna sudah pindah menu → abaikan diam-diam
+      if (_genShell > jalan + 1) return;
+      throw e;
+    }
   });
 
   // Logout otomatis setelah tidak aktif (PRD §5.10)
