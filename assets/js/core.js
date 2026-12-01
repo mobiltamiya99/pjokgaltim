@@ -151,11 +151,21 @@
     path() { return (location.hash.replace(/^#/, '') || '/').split(/[?#]/)[0] || '/'; },
     query() { const q = location.hash.split('?')[1] || ''; return Object.fromEntries(new URLSearchParams(q)); },
     go(path) { if (location.hash !== '#' + path) location.hash = path; else Router.resolve(); },
+    n: 0,   // nomor navigasi; naik setiap pindah halaman
     async resolve() {
+      const n = ++Router.n;
       const p = Router.path();
       for (const r of Router.routes) {
         const m = typeof r.pattern === 'string' ? (p === r.pattern ? [] : null) : p.match(r.pattern);
-        if (m) { await r.handler(m.slice ? m.slice(1) : [], Router.query()); return; }
+        if (m) {
+          try { await r.handler(m.slice ? m.slice(1) : [], Router.query()); }
+          catch (e) {
+            // halaman lama gagal karena pengguna sudah pindah halaman → abaikan diam-diam
+            if (n !== Router.n) return;
+            throw e;
+          }
+          return;
+        }
       }
       Router.go('/');
     },
