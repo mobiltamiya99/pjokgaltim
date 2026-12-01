@@ -175,7 +175,7 @@
     if (q && q.id) return presensi(q.id);
     const el = await shell('kegiatan', 'Kegiatan & Kehadiran', 'Agenda & presensi digital');
     const kelola = adalah('wakil_ketua', 'ketua');
-    const pengurus = adalah('ketua', 'wakil_ketua', 'sekretaris', 'bendahara');
+    const pengurus = adalah('ketua', 'wakil_ketua', 'sekretaris', 'bendahara', 'admin_it');
     const bisaUsul = !kelola && !!Auth.profil.anggota_id;
     const st = { tahun: TH(), status: '', cari: '', halaman: 1, per: 10, urut: 'tanggal', naik: false, mode: 'daftar', bulan: new Date().getMonth() };
     el.innerHTML = `<div class="page-head"><div><h1>Kegiatan & Rekap Kehadiran</h1><p>${kelola ? 'Kelola agenda dan isi presensi digital peserta.' : 'Daftar ikut kegiatan dan pantau kehadiran Anda.'}</p></div>
@@ -352,7 +352,7 @@
   async function presensi(id) {
     const el = await shell('kegiatan', 'Presensi Kegiatan', 'Rekap kehadiran digital');
     const kelola = adalah('wakil_ketua', 'ketua');
-    if (!adalah('ketua', 'wakil_ketua', 'sekretaris', 'bendahara')) { Router.go('/app/kegiatan'); return; }
+    if (!adalah('ketua', 'wakil_ketua', 'sekretaris', 'bendahara', 'admin_it')) { Router.go('/app/kegiatan'); return; }
     el.innerHTML = '<div class="skel skel-block" style="height:380px"></div>';
     let k, peserta;
     try {
@@ -452,7 +452,7 @@
 
   async function halSurat(q) {
     const el = await shell('surat', 'Surat Masuk / Keluar', 'Buku agenda persuratan');
-    const kelola = adalah('sekretaris');
+    const kelola = adalah('sekretaris', 'admin_it');
     const st = { jenis: (q && q.jenis) === 'keluar' ? 'keluar' : 'masuk', cari: '', bulan: '', tahun: String(TH()), halaman: 1, per: 10, urut: 'tanggal', naik: false };
     el.innerHTML = `<div class="page-head"><div><h1>Tata Usaha & Kearsipan Surat</h1><p>Nomor agenda surat masuk dan nomor surat keluar dibuat otomatis sesuai format di Pengaturan.</p></div>
         <div class="acts"><button class="btn btn-outline" id="sXls"><i class="bi bi-file-earmark-spreadsheet"></i> Excel</button><button class="btn btn-outline" id="sPdf"><i class="bi bi-printer"></i> PDF</button>
@@ -569,7 +569,7 @@
   // ==================================================================
   async function halNotulen() {
     const el = await shell('notulen', 'Notulen', 'Notulensi rapat & berita acara');
-    const kelola = adalah('sekretaris');
+    const kelola = adalah('sekretaris', 'admin_it');
     el.innerHTML = `<div class="page-head"><div><h1>Notulen & Berita Acara Musyawarah</h1><p>Catatan keputusan rapat yang dapat dicetak beserta tanda tangan pimpinan.</p></div>
         ${kelola ? '<div class="acts"><button class="btn btn-primary" id="nBaru"><i class="bi bi-pencil-square"></i> Tulis Notulen</button></div>' : ''}</div>
       <div class="card" style="padding:16px;margin-bottom:16px"><div class="toolbar" style="margin:0"><div class="search"><i class="bi bi-search"></i><input class="input" id="nCari" placeholder="Cari judul, isi, pemimpin rapat…" aria-label="Cari notulen"></div>
@@ -659,7 +659,7 @@
 
   async function halDokumen() {
     const el = await shell('dokumen', 'Dokumen', 'Arsip dokumen & legalitas');
-    const kelola = adalah('sekretaris');
+    const kelola = adalah('sekretaris', 'admin_it');
     el.innerHTML = `<div class="page-head"><div><h1>Arsip Dokumen & Legalitas</h1><p>SK, AD/ART, LPJ, juknis, dan laporan organisasi. Akses dokumen diatur per berkas.</p></div>
         ${kelola ? '<div class="acts"><button class="btn btn-primary" id="dBaru"><i class="bi bi-cloud-upload"></i> Unggah Dokumen</button></div>' : ''}</div>
       <div class="chip-tabs" id="dKat" role="tablist"></div>
