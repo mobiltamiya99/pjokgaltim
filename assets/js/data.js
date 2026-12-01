@@ -221,11 +221,12 @@
 
     // Akun pengguna (Admin IT)
     async pengguna({ cari = '', role = '', status = '', halaman = 1, per = 10, urut = 'nama', naik = true } = {}) {
-      let x = sb.from('pengguna').select('id,email,nama,role,status_aktif,terakhir_login,auth_id,anggota_id,metode_login,anggota(sekolah,nip)', { count: 'exact' });
+      let x = sb.from('pengguna').select('id,email,nama,role,status_aktif,terakhir_login,auth_id,anggota_id,metode_login,diarsipkan_pada,anggota(sekolah,nip)', { count: 'exact' });
       cari = String(cari).replace(/[,()*%]/g, ' ').trim();   // cegah injeksi sintaks filter PostgREST
       if (cari) x = x.or(`nama.ilike.%${cari}%,email.ilike.%${cari}%`);
       if (role) x = x.eq('role', role);
-      if (status) x = x.eq('status_aktif', status === 'aktif');
+      if (status === 'arsip') x = x.not('diarsipkan_pada', 'is', null);
+      else { x = x.is('diarsipkan_pada', null); if (status) x = x.eq('status_aktif', status === 'aktif'); }
       x = x.order(urut, { ascending: naik }).range((halaman - 1) * per, halaman * per - 1);
       const r = await q(x);
       return { rows: r.data, total: r.count };
@@ -234,7 +235,22 @@
       ? q(sb.from('pengguna').update({ nama: row.nama, email: row.email.toLowerCase(), role: row.role, status_aktif: row.status_aktif, anggota_id: row.anggota_id || null, metode_login: row.metode_login || 'google' }).eq('id', row.id))
       : q(sb.from('pengguna').insert({ nama: row.nama, email: row.email.toLowerCase(), role: row.role, status_aktif: row.status_aktif, anggota_id: row.anggota_id || null, metode_login: row.metode_login || 'google' })),
     aturSandi: (email, sandi) => GAS.post('aturSandi', { email, sandi }),
-    setStatusPengguna: (id, aktif) => q(sb.from('pengguna').update({ status_aktif: aktif }).eq('id', id)),
+    setStatusPengguna: (id, aktif) => q(sb.from('pengguna').update(aktif ? { status_aktif: true, diarsipkan_pada: null } : { status_aktif: false }).eq('id', id)),
+    // Arsip akun nonaktif (disimpan terpisah, tetap tidak bisa masuk)
+    arsipkanPengguna: (id, arsip) => q(sb.from('pengguna').update(arsip ? { status_aktif: false, diarsipkan_pada: new Date().toISOString() } : { diarsipkan_pada: null }).eq('id', id)),
+    // Hapus permanen akun nonaktif + login-nya (Data Anggota tetap tersimpan)
+    hapusPengguna: (id) => q(sb.rpc('hapus_akun_permanen', { p_id: id })),
+    // Admin IT menambah akun sekaligus Data Anggota (NIP / sekolah opsional)
+    async buatAnggotaAkun(row) {
+      const { data, error } = await sb.from('anggota').insert({ nama: row.nama, email: row.email || null, nip: row.nip || null,
+        sekolah: String(row.sekolah || '').replace(/\s+/g, ' ').trim() || null }).select('id').single();
+      if (error) {
+        // email sudah ada di Data Anggota → biarkan database menautkan akun ke data tersebut
+        if (/duplicate key/i.test(error.message) && /email/i.test(error.message)) return { id: null };
+        throw new Error(pesanGalat(error));
+      }
+      Data.clearDashCache(); return data;
+    },
 
     // Notifikasi
     notifikasi: () => q(sb.from('notifikasi').select('*').order('dibuat_pada', { ascending: false }).limit(20)),
@@ -506,5 +522,104 @@
     uploadPendaftaran: GAS.uploadPendaftaran
   };
 
-  window.KKG = { DOMAIN_USERNAME, DEMO, PRODUKSI, BELUM_SIAP, galatKonfig, sb, Auth, Data, GAS, cache };
+  // ---------------------------------------------------------------
+  // TURBO — pindah menu tanpa menunggu server (pola gas-scale-turbo)
+  //  1) Cache baca per pengguna dengan masa berlaku (TTL) per jenis data
+  //  2) Permintaan kembar yang sedang berjalan digabung (1 panggilan server)
+  //  3) Setiap aksi TULIS mengosongkan cache baca → data selalu benar
+  //  4) Kembali ke tab setelah > 1 menit → cache dikosongkan (data segar)
+  // Data yang dikembalikan selalu salinan, jadi halaman bebas mengubahnya.
+  // ---------------------------------------------------------------
+  const Turbo = (() => {
+    const DTK = 1000;
+    const PUBLIK = 300 * DTK, INTERNAL = 120 * DTK, SEDANG = 60 * DTK, CEPAT = 30 * DTK;
+    const TTL = {
+      org: PUBLIK, sekolah: PUBLIK, dashboard: SEDANG,
+      statPublik: PUBLIK, kegiatanMendatang: PUBLIK, beritaTerbaru: PUBLIK, prestasiTerbaru: PUBLIK, prestasiSemua: PUBLIK,
+      lombaAktif: PUBLIK, pengurusPublik: PUBLIK, anggotaPublik: PUBLIK, programPublik: PUBLIK, agendaPublik: PUBLIK,
+      lombaSemua: PUBLIK, prestasiPublik: PUBLIK, beritaPublik: PUBLIK, beritaDetail: PUBLIK, albumPublik: PUBLIK, albumDetail: PUBLIK,
+      anggotaPilihan: INTERNAL, pengguna: INTERNAL, anggota: INTERNAL, detailAnggota: INTERNAL, pengurusDaftar: INTERNAL,
+      programDaftar: INTERNAL, kegiatanDaftar: INTERNAL, kegiatanPilihan: INTERNAL, surat: INTERNAL, notulen: INTERNAL,
+      dokumen: INTERNAL, lombaDaftar: INTERNAL, beritaDaftar: INTERNAL, albumDaftar: INTERNAL, laporanArsip: INTERNAL,
+      pesertaKegiatan: SEDANG, ringkasanKeuangan: SEDANG, kasDaftar: SEDANG, iuranRekap: SEDANG, iuranSaya: SEDANG,
+      tunggakan: SEDANG, pesertaDaftar: SEDANG, prestasiDaftar: SEDANG, rekapKehadiran: SEDANG,
+      // data yang bisa berubah karena orang lain (pendaftar/pengaju baru) → lebih singkat
+      pendaftaran: CEPAT, pengajuanDaftar: CEPAT, pengajuanDetail: CEPAT, logAktivitas: CEPAT, notifikasi: 20 * DTK,
+      statusAntrean: 10 * DTK
+    };
+    // selalu langsung ke server (nilai harus segar / berupa berkas)
+    const LANGSUNG = new Set(['nomorSuratBerikutnya', 'bukaBerkas', 'clearDashCache']);
+    const MAKS = 250;
+    const simpan = new Map(), jalan = new Map();
+    let epoch = 0;
+    const salin = (v) => (v === null || typeof v !== 'object' || v instanceof Blob) ? v
+      : (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+    const kunci = (nama, args) => {
+      try { return ((Auth.profil && Auth.profil.id) || '-') + '|' + nama + '|' + JSON.stringify(args); }
+      catch (e) { return null; }
+    };
+    function kosongkan() { epoch++; simpan.clear(); jalan.clear(); }
+
+    function bungkus(nama, fn) {
+      if (LANGSUNG.has(nama)) return fn;
+      if (!(nama in TTL)) {                       // aksi TULIS
+        return function () {
+          kosongkan();
+          const p = fn.apply(this, arguments);
+          if (p && typeof p.then === 'function') p.then(kosongkan, kosongkan);
+          return p;
+        };
+      }
+      const ttl = TTL[nama];
+      return function () {
+        const k = kunci(nama, Array.from(arguments));
+        if (!k) return fn.apply(this, arguments);
+        const c = simpan.get(k);
+        if (c && Date.now() - c.t < ttl) return Promise.resolve(salin(c.v));
+        if (jalan.has(k)) return jalan.get(k).then(salin);
+        const e0 = epoch;
+        const p = Promise.resolve(fn.apply(this, arguments)).then((v) => {
+          if (ttl > 0 && e0 === epoch) {
+            if (simpan.size >= MAKS) simpan.delete(simpan.keys().next().value);
+            simpan.set(k, { t: Date.now(), v: salin(v) });
+          }
+          return v;
+        });
+        jalan.set(k, p);
+        const lepas = () => { if (jalan.get(k) === p) jalan.delete(k); };
+        p.then(lepas, lepas);
+        return p.then(salin);
+      };
+    }
+
+    // Pasang pada setiap fungsi Data. Memakai getter/setter supaya fungsi yang
+    // diganti belakangan (mis. mode demo) otomatis ikut terbungkus.
+    function pasang(obj) {
+      Object.keys(obj).forEach((nama) => {
+        if (typeof obj[nama] !== 'function') return;
+        let b = bungkus(nama, obj[nama]);
+        Object.defineProperty(obj, nama, {
+          configurable: true, enumerable: true,
+          get() { return b; },
+          set(fn) { b = typeof fn === 'function' ? bungkus(nama, fn) : fn; }
+        });
+      });
+    }
+
+    let tersembunyi = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') tersembunyi = Date.now();
+      else if (tersembunyi && Date.now() - tersembunyi > 60 * DTK) kosongkan();
+    });
+    return { pasang, kosongkan, info: () => ({ tersimpan: simpan.size, berjalan: jalan.size }) };
+  })();
+
+  // clearDashCache (tombol "Muat ulang" dashboard) juga mengosongkan cache turbo
+  const _clearDash = Data.clearDashCache;
+  Data.clearDashCache = function () { _clearDash.apply(Data, arguments); Turbo.kosongkan(); };
+  Turbo.pasang(Data);
+  const _logout = Auth.logout;
+  if (typeof _logout === 'function') Auth.logout = function () { Turbo.kosongkan(); return _logout.apply(Auth, arguments); };
+
+  window.KKG = { DOMAIN_USERNAME, DEMO, PRODUKSI, BELUM_SIAP, galatKonfig, sb, Auth, Data, GAS, cache, Turbo };
 })();
