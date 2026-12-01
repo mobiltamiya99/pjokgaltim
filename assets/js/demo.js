@@ -83,6 +83,7 @@
   Auth.loginSandi = async () => { throw new Error('Mode demo: login sandi tidak tersedia. Pilih peran di bawah untuk mencoba.'); };
   Auth.gantiSandi = async (baru) => {
     if (String(baru).length < 8 || !/[A-Za-z]/.test(baru) || !/[0-9]/.test(baru)) throw new Error('Kata sandi minimal 8 karakter dan memuat huruf serta angka.');
+    if (Auth.profil) Auth.profil.wajib_ganti_sandi = false;
     return tunda(null, 400);
   };
   Auth.init = async () => {
@@ -130,13 +131,19 @@
 
     dashboard: async () => tunda(dashDemo(Auth.profil && Auth.profil.role), 350),
     clearDashCache: () => {},
-    updateOrg: async (patch) => { Object.assign(db.org, patch); return tunda(db.org); },
+    updateOrg: async (patch) => {
+      const r = Auth.profil && Auth.profil.role;
+      if (!['admin_it', 'sekretaris'].includes(r)) throw new Error('Hanya Admin IT & Sekretaris yang dapat mengubah pengaturan.');
+      if ('logo_url' in patch && patch.logo_url !== db.org.logo_url && r !== 'admin_it') throw new Error('Logo organisasi hanya dapat diubah oleh Admin IT.');
+      Object.assign(db.org, patch); return tunda(db.org);
+    },
+    konfirmasiDaftar: async () => tunda({ success: true }, 300),
     anggotaPilihan: () => tunda(db.anggota),
 
     pengguna: async ({ cari = '', role = '', status = '', halaman = 1, per = 10, urut = 'nama', naik = true } = {}) => {
       let rows = db.pengguna.filter((p) =>
         (!cari || (p.nama + ' ' + p.email).toLowerCase().includes(cari.toLowerCase())) &&
-        (!role || p.role === role) && (!status || p.status_aktif === (status === 'aktif')));
+        (!role || p.role === role) && (status === 'arsip' ? !!p.diarsipkan_pada : (!p.diarsipkan_pada && (!status || p.status_aktif === (status === 'aktif')))));
       rows.sort((a, b) => String(a[urut] ?? '').localeCompare(String(b[urut] ?? '')) * (naik ? 1 : -1));
       return tunda({ rows: rows.slice((halaman - 1) * per, halaman * per), total: rows.length });
     },
@@ -144,10 +151,25 @@
       const dup = db.pengguna.find((p) => p.email === row.email.toLowerCase() && p.id !== row.id);
       if (dup) throw new Error('Data sudah ada (duplikat).');
       if (row.id) Object.assign(db.pengguna.find((p) => p.id === row.id), row, { email: row.email.toLowerCase() });
-      else db.pengguna.push(Object.assign({ terakhir_login: null, anggota: null }, row, { id: 'u' + Date.now(), email: row.email.toLowerCase() }));
+      else {
+        const em = row.email.toLowerCase(), asli = em.endsWith('@akun.kkgpjok.id') ? null : em;
+        let aid = row.anggota_id || (asli && (db.anggota.find((a) => (a.email || '').toLowerCase() === asli) || {}).id);
+        if (!aid) { aid = 'n' + Date.now(); db.anggota.push({ id: aid, nama: row.nama, email: asli, status_kepegawaian: 'PNS', status_aktif: true, tampil_publik: false, tanggal_gabung: new Date().toISOString().slice(0, 10) }); }
+        const ag = db.anggota.find((a) => a.id === aid);
+        db.pengguna.push(Object.assign({ terakhir_login: null }, row, { id: 'u' + Date.now(), email: em, anggota_id: aid, anggota: ag ? { sekolah: ag.sekolah } : null }));
+      }
       return tunda(null);
     },
-    setStatusPengguna: async (id, aktif) => { db.pengguna.find((p) => p.id === id).status_aktif = aktif; return tunda(null); },
+    setStatusPengguna: async (id, aktif) => { const u = db.pengguna.find((p) => p.id === id); u.status_aktif = aktif; if (aktif) u.diarsipkan_pada = null; return tunda(null); },
+    arsipkanPengguna: async (id, arsip) => { const u = db.pengguna.find((p) => p.id === id); u.diarsipkan_pada = arsip ? new Date().toISOString() : null; if (arsip) u.status_aktif = false; return tunda(null); },
+    hapusPengguna: async (id) => {
+      const u = db.pengguna.find((p) => p.id === id);
+      if (!u) throw new Error('Akun tidak ditemukan.');
+      if (u.id === Auth.profil.id) throw new Error('Anda tidak dapat menghapus akun sendiri.');
+      if (u.status_aktif) throw new Error('Nonaktifkan akun terlebih dahulu sebelum menghapus permanen.');
+      db.pengguna = db.pengguna.filter((p) => p.id !== id); return tunda({ ok: true });
+    },
+    buatAnggotaAkun: async (row) => { const id = 'n' + Date.now(); db.anggota.push({ id, nama: row.nama, email: row.email || null, nip: row.nip || null, sekolah: row.sekolah || null, status_kepegawaian: 'PNS', status_aktif: true, tampil_publik: false, tanggal_gabung: new Date().toISOString().slice(0, 10) }); return tunda({ id }); },
     aturSandi: async (email, sandi) => {
       if (!Auth.profil || Auth.profil.role !== 'admin_it') throw new Error('Akses ditolak untuk peran ' + (Auth.profil || {}).role + '.');
       if (String(sandi).length < 8 || !/[A-Za-z]/.test(sandi) || !/[0-9]/.test(sandi)) throw new Error('Kata sandi minimal 8 karakter dan memuat huruf serta angka.');
@@ -167,6 +189,12 @@
   // BATCH 2 — data contoh organisasi & persetujuan
   // =================================================================
   const SKL = db.sekolah.map((x) => x.nama);
+  function aktifkanDemo(d, role) {
+    const aid = 'n' + Date.now();
+    db.anggota.push({ id: aid, nama: d.nama, nip: d.nip, email: d.email, sekolah: d.sekolah, no_hp: d.no_hp, status_kepegawaian: 'PNS', status_aktif: true, tampil_publik: false, tanggal_gabung: new Date().toISOString().slice(0, 10) });
+    db.pengguna.push({ id: 'u' + Date.now(), email: d.email, nama: d.nama, role, status_aktif: true, terakhir_login: null, anggota_id: aid, metode_login: 'sandi', anggota: { sekolah: d.sekolah } });
+    d.status = 'aktif';
+  }
   const tambahan = ['Rahmat Hidayat, S.Pd', 'Siti Maryam, S.Pd.SD', 'Bambang Triyono, S.Pd', 'Ahmad Fauzi, S.Pd', 'Dewi Lestari, S.Pd',
     'Joko Susilo, S.Pd.Jas', 'Lina Marlina, S.Pd', 'Eko Prasetyo, S.Or', 'Wulan Sari, S.Pd', 'Yusuf Maulana, S.Pd', 'Indah Permata, S.Pd',
     'Arif Rahman, S.Or', 'Nanik Sulistyowati, S.Pd', 'Teguh Wibowo, S.Pd', 'Fitri Handayani, S.Pd', 'Heru Santosa, M.Pd'];
@@ -206,7 +234,7 @@
       data_usulan: { nip: '199105182019032016', alasan: 'Salah ketik NIP.' },
       riwayat: [{ keputusan: 'ditolak', catatan: 'Mohon lampirkan SK CPNS sebagai bukti NIP yang benar.', pemutus: 'Siti Rahmawati, S.Pd', waktu: hari(-14) }] }
   ];
-  const PEMUTUS = { perubahan_data: ['ketua', 'sekretaris'], usulan_kegiatan: ['ketua', 'wakil_ketua'], peserta_lomba: ['ketua', 'sekretaris'], prestasi: ['ketua', 'sekretaris'], bukti_bayar: ['bendahara'] };
+  const PEMUTUS = { perubahan_data: ['ketua', 'sekretaris', 'admin_it'], usulan_kegiatan: ['ketua', 'wakil_ketua'], peserta_lomba: ['ketua', 'sekretaris', 'admin_it'], prestasi: ['ketua', 'sekretaris', 'admin_it'], bukti_bayar: ['bendahara'] };
   const bolehPutus = (j) => !!Auth.profil && (PEMUTUS[j] || []).includes(Auth.profil.role);
   const perlu = (...peran) => { if (!Auth.profil || !peran.includes(Auth.profil.role)) throw new Error('Anda tidak memiliki izin untuk tindakan ini.'); };
   const agtById = (id) => db.anggota.find((a) => a.id === id);
@@ -237,13 +265,13 @@
       return tunda(s.semua ? { rows: r.semua, total: r.total } : { rows: r.rows, total: r.total });
     },
     async simpanAnggota(row) {
-      perlu('sekretaris');
+      perlu('sekretaris', 'admin_it');
       if (row.nip && db.anggota.some((a) => a.nip === row.nip && a.id !== row.id)) throw new Error('Data sudah ada (duplikat): NIP sudah terdaftar.');
       if (row.id) Object.assign(agtById(row.id), row); else db.anggota.push(Object.assign({ tanggal_gabung: hari(0) }, row, { id: 'n' + Date.now() }));
       return tunda(row);
     },
-    async hapusAnggota(id) { perlu('sekretaris'); db.anggota = db.anggota.filter((a) => a.id !== id); return tunda(null); },
-    async setPublik(ids, v) { perlu('sekretaris'); [].concat(ids).forEach((i) => { agtById(i).tampil_publik = v; }); return tunda(null, 250); },
+    async hapusAnggota(id) { perlu('sekretaris', 'admin_it'); db.anggota = db.anggota.filter((a) => a.id !== id); return tunda(null); },
+    async setPublik(ids, v) { perlu('sekretaris', 'admin_it'); [].concat(ids).forEach((i) => { agtById(i).tampil_publik = v; }); return tunda(null, 250); },
     async imporAnggota(rows) {
       perlu('sekretaris', 'admin_it');
       rows.forEach((r, i) => db.anggota.push(Object.assign({ id: 'imp' + Date.now() + i, status_aktif: true, tampil_publik: false, tanggal_gabung: hari(0) }, r)));
@@ -258,32 +286,39 @@
     },
     pengurusDaftar: () => tunda(db.pengurus.map((p) => Object.assign({}, p, { anggota: agtById(p.anggota_id) })).sort((a, b) => a.urutan - b.urutan)),
     async simpanPengurus(row) {
-      perlu('sekretaris');
+      perlu('sekretaris', 'admin_it');
       const d = Object.assign({}, row, { periode_mulai: Number(row.periode_mulai), periode_selesai: Number(row.periode_selesai), urutan: Number(row.urutan || 10) });
       if (row.id) Object.assign(db.pengurus.find((p) => p.id === row.id), d); else db.pengurus.push(Object.assign({}, d, { id: 'p' + Date.now() }));
       return tunda(null);
     },
-    async hapusPengurus(id) { perlu('sekretaris'); db.pengurus = db.pengurus.filter((p) => p.id !== id); return tunda(null); },
-    async aturUrutan(list) { perlu('sekretaris'); list.forEach((x) => { db.pengurus.find((p) => p.id === x.id).urutan = x.urutan; }); return tunda(null, 200); },
+    async hapusPengurus(id) { perlu('sekretaris', 'admin_it'); db.pengurus = db.pengurus.filter((p) => p.id !== id); return tunda(null); },
+    async aturUrutan(list) { perlu('sekretaris', 'admin_it'); list.forEach((x) => { db.pengurus.find((p) => p.id === x.id).urutan = x.urutan; }); return tunda(null, 200); },
 
     async pendaftaran() { perlu('admin_it', 'ketua', 'wakil_ketua', 'sekretaris'); return tunda(db.pendaftaran); },
     async putuskanPendaftaran(id, setuju, catatan) {
-      perlu('ketua', 'sekretaris');
+      perlu('admin_it', 'ketua', 'sekretaris');
       if (String(catatan || '').trim().length < 5) throw new Error('Catatan keputusan wajib diisi (min. 5 karakter).');
       const d = db.pendaftaran.find((x) => x.id === id);
       if (!d || d.status !== 'menunggu') throw new Error('Pendaftaran tidak ditemukan atau sudah diputus.');
       Object.assign(d, { status: setuju ? 'disetujui' : 'ditolak', catatan, diputus_pada: new Date().toISOString() });
-      return tunda({ ok: true, status: d.status }, 400);
+      if (setuju) aktifkanDemo(d, 'anggota');
+      return tunda({ ok: true, status: d.status, email: d.email }, 400);
     },
     async aktivasiAkun(id, role) {
-      perlu('admin_it');
+      perlu('admin_it', 'ketua', 'sekretaris');
+      if (role !== 'anggota' && Auth.profil.role !== 'admin_it') throw new Error('Peran pengurus hanya dapat ditetapkan Admin IT.');
       const d = db.pendaftaran.find((x) => x.id === id);
-      if (!d || d.status !== 'disetujui') throw new Error('Pendaftaran belum disetujui Ketua/Sekretaris.');
-      const aid = 'n' + Date.now();
-      db.anggota.push({ id: aid, nama: d.nama, nip: d.nip, email: d.email, sekolah: d.sekolah, no_hp: d.no_hp, status_kepegawaian: 'PNS', status_aktif: true, tampil_publik: false, tanggal_gabung: hari(0) });
-      db.pengguna.push({ id: 'u' + Date.now(), email: d.email, nama: d.nama, role, status_aktif: true, terakhir_login: null, anggota_id: aid, anggota: { sekolah: d.sekolah } });
-      d.status = 'aktif';
+      if (!d || d.status !== 'disetujui') throw new Error('Pendaftaran belum disetujui atau sudah aktif.');
+      aktifkanDemo(d, role);
       return tunda({ ok: true }, 500);
+    },
+    async kirimAkun(id) {
+      perlu('admin_it', 'ketua', 'sekretaris');
+      const d = db.pendaftaran.find((x) => x.id === id);
+      if (!d || d.status !== 'aktif') throw new Error('Pendaftaran belum disetujui.');
+      const H = 'abcdefghjkmnpqrstuvwxyz', A = '23456789', r = (t) => t[Math.floor(Math.random() * t.length)];
+      const sandi = r(H).toUpperCase() + Array.from({ length: 5 }, () => r(H)).join('') + Array.from({ length: 4 }, () => r(A)).join('');
+      return tunda({ success: true, message: 'Username & kata sandi terkirim (mode demo).', data: { username: d.email, sandi, terkirim: true, baru: true } }, 900);
     },
 
     async pengajuanDaftar(milik = false) {
@@ -384,7 +419,7 @@
   const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
   const nomorBerikut = (tgl) => { const d = new Date(tgl); const n = Math.max(0, ...db.suratKeluar.filter((x) => new Date(x.tanggal).getFullYear() === d.getFullYear()).map((x) => x.nomor_urut || 0)) + 1;
     return { n, nomor: db.org.format_nomor_surat.replace('{NO}', String(n).padStart(3, '0')).replace('{ROMAWI}', romawi[d.getMonth()]).replace('{TAHUN}', d.getFullYear()) }; };
-  const SURAT = ['ketua', 'wakil_ketua', 'sekretaris'];
+  const SURAT = ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'];
 
   Object.assign(Data, {
     kegiatanMendatang: (n = 3) => tunda(db.kegiatan.filter((k) => k.tampil_publik && k.status !== 'dibatalkan' && k.tanggal >= hari(0)).sort((a, b) => a.tanggal.localeCompare(b.tanggal)).slice(0, n)),
@@ -440,7 +475,7 @@
 
     async surat(jenis) { perlu(...SURAT); return tunda(jenis === 'keluar' ? db.suratKeluar : db.suratMasuk); },
     async simpanSurat(jenis, row) {
-      perlu('sekretaris');
+      perlu('sekretaris', 'admin_it');
       const list = jenis === 'keluar' ? db.suratKeluar : db.suratMasuk;
       if (row.id) { Object.assign(list.find((x) => x.id === row.id), row); return tunda(null); }
       const baru = Object.assign({}, row, { id: 's' + Date.now() });
@@ -448,25 +483,25 @@
       else baru.nomor_agenda = `AGD-${new Date(row.tanggal).getFullYear()}/${String(43 + db.suratMasuk.length - 4).padStart(3, '0')}`;
       list.unshift(baru); return tunda(baru);
     },
-    async hapusSurat(jenis, id) { perlu('sekretaris'); if (jenis === 'keluar') db.suratKeluar = db.suratKeluar.filter((x) => x.id !== id); else db.suratMasuk = db.suratMasuk.filter((x) => x.id !== id); return tunda(null); },
+    async hapusSurat(jenis, id) { perlu('sekretaris', 'admin_it'); if (jenis === 'keluar') db.suratKeluar = db.suratKeluar.filter((x) => x.id !== id); else db.suratMasuk = db.suratMasuk.filter((x) => x.id !== id); return tunda(null); },
     nomorSuratBerikutnya: (tgl) => tunda(nomorBerikut(tgl).nomor, 150),
     async notulen() { perlu(...SURAT); return tunda(db.notulen.map((n) => Object.assign({}, n, { kegiatan: n.kegiatan_id ? db.kegiatan.find((k) => k.id === n.kegiatan_id) : null }))); },
     async simpanNotulen(row) {
-      perlu('sekretaris');
+      perlu('sekretaris', 'admin_it');
       if (row.id) Object.assign(db.notulen.find((n) => n.id === row.id), row); else db.notulen.unshift(Object.assign({}, row, { id: 'nt' + Date.now() }));
       return tunda(null);
     },
-    async hapusNotulen(id) { perlu('sekretaris'); db.notulen = db.notulen.filter((n) => n.id !== id); return tunda(null); },
+    async hapusNotulen(id) { perlu('sekretaris', 'admin_it'); db.notulen = db.notulen.filter((n) => n.id !== id); return tunda(null); },
     async dokumen() {
       const r = Auth.profil.role;
-      return tunda(db.dokumen.filter((d) => d.akses === 'publik' || d.akses === 'anggota' || ['ketua', 'wakil_ketua', 'sekretaris', 'bendahara'].includes(r)));
+      return tunda(db.dokumen.filter((d) => d.akses === 'publik' || d.akses === 'anggota' || ['ketua', 'wakil_ketua', 'sekretaris', 'bendahara', 'admin_it'].includes(r)));
     },
     async simpanDokumen(row) {
-      perlu('sekretaris');
+      perlu('sekretaris', 'admin_it');
       if (row.id) Object.assign(db.dokumen.find((d) => d.id === row.id), row); else db.dokumen.unshift(Object.assign({}, row, { id: 'dk' + Date.now(), dibuat_pada: new Date().toISOString() }));
       return tunda(null);
     },
-    async hapusDokumen(id) { perlu('sekretaris'); db.dokumen = db.dokumen.filter((d) => d.id !== id); return tunda(null); }
+    async hapusDokumen(id) { perlu('sekretaris', 'admin_it'); db.dokumen = db.dokumen.filter((d) => d.id !== id); return tunda(null); }
   });
 
   // =================================================================
@@ -712,7 +747,7 @@
       return { id: x.id, peringkat: x.peringkat, nama_siswa: p.nama_siswa, kelas: p.kelas, sekolah: p.sekolah, cabang: p.cabang || l.cabang, lomba: l.nama, jenis_lomba: l.jenis, tingkat: l.tingkat,
         tahun: Number(String(l.tanggal || x.dibuat_pada).slice(0, 4)), guru_pendamping: (agtById(p.guru_pendamping_id) || {}).nama, lomba_id: l.id, tanggal_lomba: l.tanggal, dibuat_pada: x.dibuat_pada };
     }).sort((a, b) => b.tahun - a.tahun || String(b.dibuat_pada).localeCompare(String(a.dibuat_pada)));
-    const bolehLihatPeserta = (p) => ['ketua', 'wakil_ketua', 'sekretaris', 'bendahara'].includes(Auth.profil.role) || p.guru_pendamping_id === Auth.profil.anggota_id;
+    const bolehLihatPeserta = (p) => ['ketua', 'wakil_ketua', 'sekretaris', 'bendahara', 'admin_it'].includes(Auth.profil.role) || p.guru_pendamping_id === Auth.profil.anggota_id;
 
     // Berita lengkap (isi, slug, draf)
     const ISI = (j) => `${j}.\n\nKegiatan ini diikuti guru PJOK dari seluruh gugus di Kecamatan Tegal Timur. Dalam sambutannya, Ketua KKG menekankan pentingnya kolaborasi antarsekolah agar pembelajaran PJOK semakin bermakna bagi siswa.\n\nPeserta mengikuti sesi materi, praktik lapangan, dan diskusi kelompok. Hasil kegiatan akan ditindaklanjuti melalui pendampingan di masing-masing sekolah.\n\n"Kami berharap praktik baik ini dapat diterapkan di kelas mulai minggu depan," ujar salah satu narasumber.`;
@@ -746,14 +781,14 @@
       lombaSemua: () => tunda(db.lomba.slice().sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)))),
       prestasiPublik: () => tunda(vPublik(), 300),
       beritaPublik: () => Data.beritaTerbaru(300),
-      async beritaDetail(k) { const b = db.berita.find((x) => (x.slug === k || x.id === k) && (x.status === 'terbit' || (Auth.profil && ['ketua', 'wakil_ketua', 'sekretaris'].includes(Auth.profil.role)))); if (!b) throw new Error('Berita tidak ditemukan atau belum diterbitkan.'); return tunda(b); },
+      async beritaDetail(k) { const b = db.berita.find((x) => (x.slug === k || x.id === k) && (x.status === 'terbit' || (Auth.profil && ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'].includes(Auth.profil.role)))); if (!b) throw new Error('Berita tidak ditemukan atau belum diterbitkan.'); return tunda(b); },
       albumPublik: () => tunda(db.album.slice().sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal))).map(albumOut)),
       async albumDetail(id) { const a = db.album.find((x) => x.id === id); if (!a) throw new Error('Album tidak ditemukan.'); return tunda(Object.assign(albumOut(a), { foto: a.foto })); },
 
       lombaDaftar: () => tunda(db.lomba.slice().sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)))
         .map((l) => Object.assign({}, l, { lomba_peserta: [{ count: db.lp.filter((p) => p.lomba_id === l.id && bolehLihatPeserta(p)).length }] }))),
       async simpanLomba(row) {
-        perlu('sekretaris');
+        perlu('sekretaris', 'admin_it');
         if (row.tanggal_selesai && row.tanggal && row.tanggal_selesai < row.tanggal) throw new Error('Tanggal selesai tidak boleh sebelum tanggal mulai.');
         if (row.batas_daftar && row.tanggal && row.batas_daftar > row.tanggal) throw new Error('Batas pendaftaran tidak boleh setelah tanggal lomba.');
         if (row.id) { Object.assign(db.lomba.find((l) => l.id === row.id), row); return tunda(null); }
@@ -761,16 +796,16 @@
         const baru = Object.assign({}, row, { id: 'l' + Date.now(), kode: `LMB-${t}-${String(db.lomba.filter((l) => String(l.kode).includes(t)).length + 1).padStart(2, '0')}`, dibuat_pada: new Date().toISOString() });
         db.lomba.push(baru); return tunda(baru);
       },
-      async hapusLomba(id) { perlu('sekretaris'); db.lomba = db.lomba.filter((l) => l.id !== id); const ids = db.lp.filter((p) => p.lomba_id === id).map((p) => p.id); db.lp = db.lp.filter((p) => p.lomba_id !== id); db.prest = db.prest.filter((x) => !ids.includes(x.peserta_id)); return tunda(null); },
+      async hapusLomba(id) { perlu('sekretaris', 'admin_it'); db.lomba = db.lomba.filter((l) => l.id !== id); const ids = db.lp.filter((p) => p.lomba_id === id).map((p) => p.id); db.lp = db.lp.filter((p) => p.lomba_id !== id); db.prest = db.prest.filter((x) => !ids.includes(x.peserta_id)); return tunda(null); },
       pesertaDaftar: () => tunda(db.lp.filter(bolehLihatPeserta).sort((a, b) => String(b.dibuat_pada).localeCompare(String(a.dibuat_pada))).map(pesertaLengkap), 300),
       async simpanPeserta(row) {
-        perlu('sekretaris');
+        perlu('sekretaris', 'admin_it');
         if (row.id) { Object.assign(db.lp.find((p) => p.id === row.id), row); return tunda(null); }
         db.lp.push(Object.assign({}, row, { id: 'p' + Date.now(), status: 'disetujui', dibuat_pada: new Date().toISOString() })); return tunda(null);
       },
       async hapusPeserta(id) {
         const p = db.lp.find((x) => x.id === id);
-        if (!(Auth.profil.role === 'sekretaris' || (p && p.guru_pendamping_id === Auth.profil.anggota_id && p.status === 'menunggu'))) throw new Error('Anda tidak memiliki izin untuk tindakan ini.');
+        if (!(['sekretaris', 'admin_it'].includes(Auth.profil.role) || (p && p.guru_pendamping_id === Auth.profil.anggota_id && p.status === 'menunggu'))) throw new Error('Anda tidak memiliki izin untuk tindakan ini.');
         db.lp = db.lp.filter((x) => x.id !== id); db.prest = db.prest.filter((x) => x.peserta_id !== id); return tunda(null);
       },
       async daftarkanPeserta(lombaId, siswa) {
@@ -789,7 +824,7 @@
         return tunda({ ok: true, kode, jumlah: ids.length }, 500);
       },
       async catatHasil(pesertaId, peringkat, sertifikat_url) {
-        perlu('sekretaris');
+        perlu('sekretaris', 'admin_it');
         const ada = db.prest.find((x) => x.peserta_id === pesertaId && x.status !== 'ditolak');
         if (ada) Object.assign(ada, { peringkat, status: 'disetujui', sertifikat_url: sertifikat_url || ada.sertifikat_url });
         else db.prest.push({ id: 'pr' + Date.now(), peserta_id: pesertaId, peringkat, sertifikat_url: sertifikat_url || null, status: 'disetujui', tampil_publik: true, diajukan_oleh: null, dibuat_pada: new Date().toISOString() });
@@ -798,8 +833,8 @@
       prestasiDaftar: () => tunda(db.prest.filter((x) => { const p = db.lp.find((y) => y.id === x.peserta_id) || {}; return bolehLihatPeserta(p) || x.diajukan_oleh === Auth.profil.anggota_id; })
         .map((x) => { const p = db.lp.find((y) => y.id === x.peserta_id) || {}; return Object.assign({}, x, { lomba_peserta: Object.assign({}, p, { lomba: db.lomba.find((l) => l.id === p.lomba_id) || null, anggota: p.guru_pendamping_id ? { nama: (agtById(p.guru_pendamping_id) || {}).nama } : null }) }); })
         .sort((a, b) => String(b.dibuat_pada).localeCompare(String(a.dibuat_pada))), 300),
-      async setPrestasiPublik(id, v) { perlu('sekretaris'); db.prest.find((x) => x.id === id).tampil_publik = v; return tunda(null, 200); },
-      async hapusPrestasi(id) { perlu('sekretaris'); db.prest = db.prest.filter((x) => x.id !== id); return tunda(null); },
+      async setPrestasiPublik(id, v) { perlu('sekretaris', 'admin_it'); db.prest.find((x) => x.id === id).tampil_publik = v; return tunda(null, 200); },
+      async hapusPrestasi(id) { perlu('sekretaris', 'admin_it'); db.prest = db.prest.filter((x) => x.id !== id); return tunda(null); },
       async ajukanPrestasi(d) {
         const aid = Auth.profil.anggota_id; if (!aid) throw new Error('Akun Anda belum ditautkan ke data anggota.');
         if (!d.sertifikat_url) throw new Error('Unggah sertifikat / piagam sebagai bukti.');
@@ -828,27 +863,27 @@
         return r;
       },
 
-      async beritaDaftar() { perlu('ketua', 'wakil_ketua', 'sekretaris'); return tunda(db.berita.slice().sort((a, b) => String(b.dibuat_pada).localeCompare(String(a.dibuat_pada)))); },
+      async beritaDaftar() { perlu('ketua', 'wakil_ketua', 'sekretaris', 'admin_it'); return tunda(db.berita.slice().sort((a, b) => String(b.dibuat_pada).localeCompare(String(a.dibuat_pada)))); },
       async simpanBerita(row) {
-        perlu('wakil_ketua', 'sekretaris');
+        perlu('wakil_ketua', 'sekretaris', 'admin_it');
         const b = row.id ? db.berita.find((x) => x.id === row.id) : { id: 'bn' + Date.now(), dibuat_pada: new Date().toISOString() };
         Object.assign(b, row, { tanggal_terbit: row.status === 'terbit' ? (b.tanggal_terbit || new Date().toISOString()) : null });
         if (!b.slug || b.status === 'draf') { let s = slug(b.judul) || 'berita', n = 1; const dasar = s; while (db.berita.some((x) => x.slug === s && x.id !== b.id)) s = dasar + '-' + (++n); b.slug = s; }
         if (!row.id) db.berita.unshift(b);
         return tunda(b);
       },
-      async hapusBerita(id) { perlu('wakil_ketua', 'sekretaris'); db.berita = db.berita.filter((b) => b.id !== id); return tunda(null); },
+      async hapusBerita(id) { perlu('wakil_ketua', 'sekretaris', 'admin_it'); db.berita = db.berita.filter((b) => b.id !== id); return tunda(null); },
       albumDaftar: () => Data.albumPublik(),
       async simpanAlbum(row) {
-        perlu('wakil_ketua', 'sekretaris');
+        perlu('wakil_ketua', 'sekretaris', 'admin_it');
         const bersih = Object.fromEntries(Object.entries(row).filter(([k]) => ['judul', 'kegiatan_id', 'tanggal', 'kategori', 'sampul_url'].includes(k)));
         if (row.id) { Object.assign(db.album.find((a) => a.id === row.id), bersih); return tunda(null); }
         const a = Object.assign({}, bersih, { id: 'al' + Date.now(), foto: [], dibuat_pada: new Date().toISOString() }); db.album.unshift(a); return tunda(albumOut(a));
       },
-      async hapusAlbum(id) { perlu('wakil_ketua', 'sekretaris'); db.album = db.album.filter((a) => a.id !== id); return tunda(null); },
-      async tambahFoto(albumId, foto_url, keterangan) { perlu('wakil_ketua', 'sekretaris'); const a = db.album.find((x) => x.id === albumId); const f = { id: 'f' + Date.now() + Math.random().toString(36).slice(2, 5), album_id: albumId, foto_url, keterangan: keterangan || null, dibuat_pada: new Date().toISOString() }; a.foto.push(f); if (!a.sampul_url) a.sampul_url = foto_url; return tunda(f, 150); },
-      async ubahFoto(id, ket) { perlu('wakil_ketua', 'sekretaris'); db.album.forEach((a) => a.foto.forEach((f) => { if (f.id === id) f.keterangan = ket || null; })); return tunda(null, 150); },
-      async hapusFoto(id) { perlu('wakil_ketua', 'sekretaris'); db.album.forEach((a) => { a.foto = a.foto.filter((f) => f.id !== id); }); return tunda(null, 150); }
+      async hapusAlbum(id) { perlu('wakil_ketua', 'sekretaris', 'admin_it'); db.album = db.album.filter((a) => a.id !== id); return tunda(null); },
+      async tambahFoto(albumId, foto_url, keterangan) { perlu('wakil_ketua', 'sekretaris', 'admin_it'); const a = db.album.find((x) => x.id === albumId); const f = { id: 'f' + Date.now() + Math.random().toString(36).slice(2, 5), album_id: albumId, foto_url, keterangan: keterangan || null, dibuat_pada: new Date().toISOString() }; a.foto.push(f); if (!a.sampul_url) a.sampul_url = foto_url; return tunda(f, 150); },
+      async ubahFoto(id, ket) { perlu('wakil_ketua', 'sekretaris', 'admin_it'); db.album.forEach((a) => a.foto.forEach((f) => { if (f.id === id) f.keterangan = ket || null; })); return tunda(null, 150); },
+      async hapusFoto(id) { perlu('wakil_ketua', 'sekretaris', 'admin_it'); db.album.forEach((a) => { a.foto = a.foto.filter((f) => f.id !== id); }); return tunda(null, 150); }
     });
   })();
 
@@ -888,9 +923,9 @@
       { id: 'ar2', jenis: 'anggota', judul: 'Laporan Data Anggota', periode: 'Per ' + hari(-9), format: 'pdf', file_url: svgDoc('Data Anggota'), ukuran_kb: 96, dibuat_oleh: 'u4', dibuat_pada: hari(-9) + 'T13:40:00Z' },
       { id: 'ar3', jenis: 'prestasi', judul: 'Rekap Prestasi Siswa', periode: 'Semester 1 ' + th, format: 'pdf', file_url: svgDoc('Rekap Prestasi'), ukuran_kb: 120, dibuat_oleh: 'u2', dibuat_pada: hari(-30) + 'T08:05:00Z' }
     ];
-    const PERAN = { anggota: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], pengurus: ['ketua', 'wakil_ketua', 'sekretaris', 'bendahara'], program: ['ketua', 'wakil_ketua', 'sekretaris'],
-      kegiatan: ['ketua', 'wakil_ketua', 'sekretaris'], kehadiran: ['ketua', 'wakil_ketua', 'sekretaris'], kas: ['ketua', 'bendahara'], iuran: ['ketua', 'bendahara'], tunggakan: ['ketua', 'bendahara'],
-      peserta: ['ketua', 'wakil_ketua', 'sekretaris'], prestasi: ['ketua', 'wakil_ketua', 'sekretaris'], surat: ['ketua', 'sekretaris'], dokumentasi: ['ketua', 'wakil_ketua', 'sekretaris'], akun: ['ketua', 'admin_it'], log: ['ketua', 'admin_it'] };
+    const PERAN = { anggota: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], pengurus: ['ketua', 'wakil_ketua', 'sekretaris', 'bendahara', 'admin_it'], program: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'],
+      kegiatan: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], kehadiran: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], kas: ['ketua', 'bendahara'], iuran: ['ketua', 'bendahara'], tunggakan: ['ketua', 'bendahara'],
+      peserta: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], prestasi: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], surat: ['ketua', 'sekretaris', 'admin_it'], dokumentasi: ['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'], akun: ['ketua', 'admin_it'], log: ['ketua', 'admin_it'] };
     const catat = (jenis, judul, periode, format) => db.log.unshift({ id: Date.now(), pengguna_id: Auth.profil.id, nama_aktor: Auth.profil.nama, aksi: 'EXPORT', tabel: 'laporan', ref_id: jenis, data_lama: null, data_baru: { judul, periode, format }, waktu: new Date().toISOString() });
     Object.assign(Data, {
       async laporanArsip() { const p = Auth.profil; return tunda(db.arsip.filter((a) => ['ketua', 'admin_it'].includes(p.role) || a.dibuat_oleh === p.id)); },
@@ -903,7 +938,7 @@
       },
       async catatEkspor(jenis, judul, periode, format) { catat(jenis, judul, periode, format || 'xlsx'); return tunda({ ok: true }, 50); },
       async rekapKehadiran(mulai, selesai) {
-        perlu('ketua', 'wakil_ketua', 'sekretaris');
+        perlu('ketua', 'wakil_ketua', 'sekretaris', 'admin_it');
         return tunda(db.peserta.map((p) => { const k = db.kegiatan.find((x) => x.id === p.kegiatan_id); const a = agtById(p.anggota_id) || {};
           return k && k.tanggal >= mulai && k.tanggal <= selesai ? { kode: k.kode, judul: k.judul, tanggal: k.tanggal, lokasi: k.lokasi, nama: a.nama, nip: a.nip, sekolah: a.sekolah, hadir: p.hadir, catatan: p.catatan } : null; })
           .filter(Boolean).sort((x, y) => x.tanggal.localeCompare(y.tanggal) || String(x.nama).localeCompare(String(y.nama))));
@@ -942,6 +977,7 @@
       out.pengajuan_menunggu.bukti_bayar = 5;
     }
     if (role === 'wakil_ketua') out.keuangan_ringkas = { saldo: 14850000, iuran_persen_bulan_ini: 88.4 };
+    if (role !== 'anggota' && Auth.profil && Auth.profil.anggota_id) out.iuran_saya = { lunas: Array.from({ length: Math.max(bulanIni - 2, 0) }, (_, i) => i + 1), menunggu: [], nominal: 20000 };
     if (role === 'anggota') {
       out.iuran_saya = { lunas: Array.from({ length: Math.max(bulanIni - 1, 0) }, (_, i) => i + 1), menunggu: [bulanIni], nominal: 20000 };
       out.kehadiran_saya = { terdaftar: 9, hadir: 8 };
@@ -957,7 +993,7 @@
     if (role === 'ketua') out.pengajuan_menunggu = { pendaftaran_anggota: 2, perubahan_data: 1, peserta_lomba: 3, prestasi: 1, usulan_kegiatan: 1 };
     if (role === 'sekretaris') out.pengajuan_menunggu = { pendaftaran_anggota: 2, perubahan_data: 1, peserta_lomba: 3, prestasi: 1 };
     if (role === 'wakil_ketua') out.pengajuan_menunggu = { usulan_kegiatan: 1 };
-    if (role === 'admin_it') out.pengajuan_menunggu = { aktivasi_akun: 2 };
+    if (role === 'admin_it') out.pengajuan_menunggu = { pendaftaran_anggota: 2 };
     if (['ketua', 'wakil_ketua', 'sekretaris', 'admin_it'].includes(role)) {
       out.aktivitas = [
         ['Dedi Kurniawan, M.Pd', 'UPDATE', 'iuran', 0.2], ['Siti Rahmawati, S.Pd', 'INSERT', 'surat_masuk', 1], ['Budi Santoso, S.Pd.Jas', 'APPROVE', 'pengajuan', 3],
@@ -968,8 +1004,8 @@
     const pm = {};
     db.pengajuan.filter((x) => x.status === 'menunggu' && (role === 'anggota' ? x.pengaju_id === (Auth.profil || {}).id : (PEMUTUS[x.jenis] || []).includes(role)))
       .forEach((x) => { pm[x.jenis] = (pm[x.jenis] || 0) + 1; });
-    if (['ketua', 'sekretaris'].includes(role)) pm.pendaftaran_anggota = db.pendaftaran.filter((x) => x.status === 'menunggu').length;
-    if (role === 'admin_it') pm.aktivasi_akun = db.pendaftaran.filter((x) => x.status === 'disetujui').length;
+    if (['ketua', 'sekretaris'].includes(role)) pm.pendaftaran_anggota = db.pendaftaran.filter((x) => ['menunggu', 'disetujui'].includes(x.status)).length;
+    if (role === 'admin_it') pm.pendaftaran_anggota = db.pendaftaran.filter((x) => ['menunggu', 'disetujui'].includes(x.status)).length;
     out.pengajuan_menunggu = pm;
     return out;
   }
