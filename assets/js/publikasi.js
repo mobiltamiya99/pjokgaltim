@@ -11,7 +11,7 @@
   const { shell, muatBadge } = window.AppKit;
   const UI = window.UI;
   const adalah = (...r) => r.includes(Auth.profil.role);
-  const PENGURUS = ['ketua', 'wakil_ketua', 'sekretaris', 'bendahara'];
+  const PENGURUS = ['admin_it', 'ketua', 'wakil_ketua', 'sekretaris', 'bendahara'];
   const TH = () => new Date().getFullYear();
   const hariIni = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
   const gagal = (el, e) => { el.innerHTML = `<div class="alert error" style="grid-column:1/-1"><i class="bi bi-x-circle"></i><div>${esc(e.message)}</div></div>`; };
@@ -56,7 +56,7 @@
   // ==================================================================
   async function halLomba() {
     const el = await shell('lomba', 'Jadwal Lomba', 'Seleksi & kejuaraan siswa');
-    const kelola = adalah('sekretaris');
+    const kelola = adalah('sekretaris', 'admin_it');
     const bisaDaftar = !!Auth.profil.anggota_id && !kelola;
     const f = { tab: 'aktif', cari: '', jenis: '' };
     el.innerHTML = `<div class="page-head"><div><h1>Jadwal Lomba & Seleksi</h1><p>${kelola ? 'Kelola jadwal O2SN, POPDA, dan Pekan Seni. Pendaftaran siswa oleh guru disetujui melalui menu Persetujuan.' : 'Daftarkan siswa binaan Anda selama pendaftaran masih dibuka.'}</p></div>
@@ -174,7 +174,7 @@
   // ==================================================================
   async function halPeserta(q) {
     const pengurus = adalah(...PENGURUS);
-    const kelola = adalah('sekretaris');
+    const kelola = adalah('sekretaris', 'admin_it');
     const el = await shell('peserta', 'Peserta Lomba', pengurus ? 'Kontingen sekolah binaan' : 'Siswa binaan saya');
     const st = { cari: '', lomba: (q && q.lomba) || '', status: '', halaman: 1, per: 15, urut: null, naik: true };
     el.innerHTML = `<div class="page-head"><div><h1>${pengurus ? 'Peserta Lomba' : 'Siswa Binaan Saya'}</h1><p>${kelola ? 'Tambah peserta langsung, catat hasil lomba, dan pantau pendaftaran dari guru.' : pengurus ? 'Daftar kontingen seluruh sekolah binaan.' : 'Siswa yang Anda daftarkan. Setelah lomba, ajukan prestasi beserta sertifikatnya.'}</p></div>
@@ -335,7 +335,7 @@
   // ==================================================================
   async function halPrestasi() {
     const pengurus = adalah(...PENGURUS);
-    const kelola = adalah('sekretaris');
+    const kelola = adalah('sekretaris', 'admin_it');
     const bisaAju = !!Auth.profil.anggota_id && !kelola;
     const el = await shell('prestasi', 'Prestasi', 'Hall of fame siswa binaan');
     const st = { cari: '', tahun: String(TH()), jenis: '', status: '', halaman: 1, per: 15, urut: null, naik: true };
@@ -406,7 +406,7 @@
   const KAT_BERITA = ['Kegiatan', 'Prestasi', 'Kurikulum', 'Organisasi', 'Pengumuman'];
   async function halBerita() {
     const el = await shell('berita', 'Berita', 'Kelola berita & pengumuman website');
-    const kelola = adalah('wakil_ketua', 'sekretaris');
+    const kelola = adalah('wakil_ketua', 'sekretaris', 'admin_it');
     const st = { cari: '', status: '', kategori: '', halaman: 1, per: 10, urut: null, naik: true };
     el.innerHTML = `<div class="page-head"><div><h1>Berita & Pengumuman</h1><p>Berita berstatus <b>Terbit</b> langsung tampil di website. Simpan sebagai draf untuk dilanjutkan nanti.</p></div>
         ${kelola ? '<div class="acts"><button class="btn btn-primary" id="bBaru"><i class="bi bi-pencil-square"></i> Tulis Berita</button></div>' : ''}</div>
@@ -482,7 +482,7 @@
   async function halDokumentasi(q) {
     if (q && q.id) return album(q.id);
     const el = await shell('dokumentasi', 'Dokumentasi', 'Album foto kegiatan');
-    const kelola = adalah('wakil_ketua', 'sekretaris');
+    const kelola = adalah('wakil_ketua', 'sekretaris', 'admin_it');
     el.innerHTML = `<div class="page-head"><div><h1>Dokumentasi Kegiatan</h1><p>Album foto tampil di halaman Dokumentasi website. Foto dikompres otomatis sebelum diunggah.</p></div>
         ${kelola ? '<div class="acts"><button class="btn btn-primary" id="dBaru"><i class="bi bi-plus-lg"></i> Album Baru</button></div>' : ''}</div>
       <div class="card" style="padding:16px;margin-bottom:16px"><div class="toolbar" style="margin:0"><div class="search"><i class="bi bi-search"></i><input class="input" id="dCari" placeholder="Cari album…" aria-label="Cari album"></div></div></div>
@@ -525,7 +525,7 @@
 
   async function album(id) {
     const el = await shell('dokumentasi', 'Album Foto', 'Dokumentasi kegiatan');
-    const kelola = adalah('wakil_ketua', 'sekretaris');
+    const kelola = adalah('wakil_ketua', 'sekretaris', 'admin_it');
     el.innerHTML = '<div class="skel skel-block" style="height:360px"></div>';
     let a;
     try { a = await Data.albumDetail(id); } catch (e) { el.innerHTML = '<a href="#/app/dokumentasi" class="btn btn-ghost btn-sm"><i class="bi bi-arrow-left"></i> Semua album</a>'; gagal(el.appendChild(document.createElement('div')), e); return; }
