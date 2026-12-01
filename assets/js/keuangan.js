@@ -289,7 +289,7 @@
         const lbl = `${a.nama}, ${BULAN[b - 1]} ${st.tahun}`;
         if (i && i.status === 'lunas') return `<button class="ic-cell lunas" data-a="${esc(a.id)}" data-b="${b}" title="Lunas ${i.metode} · ${i.tanggal_bayar ? fmt.tglPendek(i.tanggal_bayar) : ''}" aria-label="${esc(lbl)}: lunas ${i.metode}"><i class="bi bi-check-lg"></i>${i.metode === 'transfer' ? '<small>TF</small>' : ''}</button>`;
         if (i && i.status === 'menunggu') return `<button class="ic-cell tunggu" data-a="${esc(a.id)}" data-b="${b}" title="Bukti transfer menunggu verifikasi" aria-label="${esc(lbl)}: menunggu verifikasi"><i class="bi bi-hourglass-split"></i></button>`;
-        if (belumGabung(a, b)) return '<span class="ic-cell na" title="Belum bergabung">·</span>';
+        if (belumGabung(a, b) && !kelola) return '<span class="ic-cell na" title="Belum bergabung">·</span>';
         const kls = i && i.status === 'ditolak' ? 'tolak' : wajib(a, b) ? 'telat' : 'nanti';
         return `<button class="ic-cell ${kls}" data-a="${esc(a.id)}" data-b="${b}" ${kelola ? '' : 'disabled'} title="${kls === 'tolak' ? 'Bukti ditolak — belum lunas' : kls === 'telat' ? 'Belum bayar' : 'Belum jatuh tempo'}" aria-label="${esc(lbl)}: belum lunas">${kls === 'tolak' ? '<i class="bi bi-x-lg"></i>' : ''}</button>`;
       };
