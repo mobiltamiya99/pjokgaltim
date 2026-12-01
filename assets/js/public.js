@@ -24,8 +24,20 @@
       <span><b>${esc(org.singkatan || 'KKG PJOK Tegal Timur')}</b><small>Disdikbud Kota Tegal</small></span></a>`;
   }
 
+  // Halaman publik mana yang sah untuk alamat saat ini (mencegah halaman lama yang
+  // datanya terlambat menimpa halaman baru, atau menimpa aplikasi setelah login).
+  const KUNCI_ALAMAT = { '': 'beranda', profil: 'profil', kontak: 'kontak', program: 'program', agenda: 'agenda',
+    lomba: 'lomba', prestasi: 'lomba', berita: 'berita', dokumentasi: 'dokumentasi', anggota: 'profil' };
+  function masihHalamanIni(aktif) {
+    const seg = Router.path().split('/')[1] || '';
+    if (seg === 'app') return false;
+    if (!aktif || !(seg in KUNCI_ALAMAT)) return true;
+    return KUNCI_ALAMAT[seg] === aktif || seg === aktif;
+  }
+
   async function shell(aktif, kontenHtml) {
     const org = await Data.org();
+    if (!masihHalamanIni(aktif)) return;
     const menuHtml = MENU.map((m) => m.sub
       ? `<div class="dd-wrap"><button class="dd" aria-haspopup="true">${m.label} <i class="bi bi-chevron-down" style="font-size:11px"></i></button>
            <div class="dd-menu">${m.sub.map((s) => `<a href="${s.href}">${s.label}</a>`).join('')}</div></div>`
