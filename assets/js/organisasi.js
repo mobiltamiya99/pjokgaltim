@@ -29,7 +29,7 @@
   // ==================================================================
   async function halAnggota() {
     const el = await shell('anggota', 'Data Anggota', 'Direktori guru PJOK');
-    const kelola = adalah('sekretaris');
+    const kelola = adalah('sekretaris', 'admin_it');
     const impor = adalah('sekretaris', 'admin_it');
     const sekolah = await Data.sekolah().catch(() => []);
     el.innerHTML = `
@@ -280,7 +280,7 @@
 
   async function halPengurus() {
     const el = await shell('pengurus', 'Struktur Pengurus', 'Susunan pengurus per periode');
-    const kelola = adalah('sekretaris');
+    const kelola = adalah('sekretaris', 'admin_it');
     el.innerHTML = `<div class="page-head"><div><h1>Struktur Pengurus & Hierarki Organisasi</h1><p>Urutan di sini menentukan tampilan bagan di website publik.</p></div>
         <div class="acts"><select class="select" id="pPer" style="width:auto" aria-label="Periode"></select>
         ${kelola ? '<button class="btn btn-primary" id="pBaru"><i class="bi bi-plus-lg"></i> Tambah Jabatan</button>' : ''}</div></div>
@@ -556,7 +556,7 @@
         <select class="select" id="pmStatus" aria-label="Status"><option value="menunggu">Menunggu</option><option value="disetujui">Disetujui</option><option value="ditolak">Ditolak</option><option value="">Semua status</option></select></div></div>
       <div id="pmTabel"></div>`;
     let data = [];
-    if (adalah('ketua', 'sekretaris')) {
+    if (adalah('ketua', 'sekretaris', 'admin_it')) {
       Data.dashboard().then((d) => { const n = (d.pengajuan_menunggu || {}).pendaftaran_anggota || 0;
         if (n) $('#pmDaftar').innerHTML = `<a class="alert warning" href="#/app/pendaftaran" style="margin-bottom:16px;text-decoration:none"><i class="bi bi-person-plus"></i><div><b>${n} pendaftaran anggota baru</b> menunggu verifikasi Anda. <u>Buka halaman Pendaftaran →</u></div></a>`; }).catch(() => {});
     }
